@@ -9,6 +9,22 @@ import { LandingPage } from './portals/landing/LandingPage';
 import { BranchSelectorModal } from './components/BranchSelectorModal';
 import { PublicCatalogView } from './portals/catalog/PublicCatalogView';
 import { PublicLoyaltyCardView } from './portals/loyalty/PublicLoyaltyCardView';
+import { PublicFairView } from './portals/fairs/PublicFairView';
+
+function resolvePublicFairSlug(): string | null {
+  if (typeof window === 'undefined') return null;
+  const path = window.location.pathname || '';
+  const match = path.match(/^\/feria\/([a-zA-Z0-9-_]+)/);
+  if (match && match[1]) {
+    return match[1];
+  }
+  const params = new URLSearchParams(window.location.search);
+  const querySlug = params.get('feria');
+  if (querySlug && querySlug.trim().length > 0) {
+    return querySlug.trim();
+  }
+  return null;
+}
 
 function resolvePublicCatalogSlug(): string | null {
   if (typeof window === 'undefined') return null;
@@ -40,6 +56,19 @@ export const App: React.FC = () => {
   const [view, setView] = useState<'landing' | 'auth' | 'register'>('landing');
   const publicCatalogSlug = useMemo(() => resolvePublicCatalogSlug(), []);
   const publicLoyaltyToken = useMemo(() => resolvePublicLoyaltyToken(), []);
+  const publicFairSlug = useMemo(() => resolvePublicFairSlug(), []);
+
+  // Public Fair Organizer Page (/feria/:slug or ?feria=:slug)
+  if (publicFairSlug) {
+    return (
+      <PublicFairView
+        slug={publicFairSlug}
+        onBackHome={() => {
+          window.location.href = '/';
+        }}
+      />
+    );
+  }
 
   // Public Loyalty Card (/fidelidad/:token)
   if (publicLoyaltyToken) {

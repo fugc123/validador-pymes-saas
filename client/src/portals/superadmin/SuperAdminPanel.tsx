@@ -95,6 +95,8 @@ export const SuperAdminPanel: React.FC = () => {
   const [sifenConfigs, setSifenConfigs] = useState<SifenConfigSummary[]>([]);
   const [approvingSifenTenantId, setApprovingSifenTenantId] = useState<string | null>(null);
   const [sifenActionMessage, setSifenActionMessage] = useState<string | null>(null);
+  const [fairOrganizerIds, setFairOrganizerIds] = useState<string[]>([]);
+  const [togglingFairTenantId, setTogglingFairTenantId] = useState<string | null>(null);
   const [createForm, setCreateForm] = useState({
     businessName: '',
     ownerName: '',
@@ -248,11 +250,47 @@ export const SuperAdminPanel: React.FC = () => {
     }
   };
 
+  const fetchFairOrganizers = async () => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/v1/fairs/superadmin/organizers', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFairOrganizerIds(data?.tenantIds || []);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleToggleFairOrganizer = async (tenantId: string, currentlyEnabled: boolean) => {
+    if (!token) return;
+    setTogglingFairTenantId(tenantId);
+    try {
+      const res = await fetch(`/api/v1/fairs/superadmin/organizers/${encodeURIComponent(tenantId)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ enabled: !currentlyEnabled }),
+      });
+      if (res.ok) {
+        await fetchFairOrganizers();
+      }
+    } finally {
+      setTogglingFairTenantId(null);
+    }
+  };
+
   useEffect(() => {
     fetchRequests();
     fetchSubscriptions();
     fetchPaymentReports();
     fetchSifenData();
+    fetchFairOrganizers();
   }, [token]);
 
   const handleApprove = async (id: string) => {
@@ -843,6 +881,26 @@ export const SuperAdminPanel: React.FC = () => {
                             )}
                           </>
                         )}
+                        <button
+                          type="button"
+                          disabled={togglingFairTenantId === s.tenantId}
+                          onClick={() =>
+                            handleToggleFairOrganizer(
+                              s.tenantId,
+                              fairOrganizerIds.includes(s.tenantId),
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all disabled:opacity-50 ${
+                            fairOrganizerIds.includes(s.tenantId)
+                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                              : 'bg-[#0B0F19] text-gray-300 hover:text-white border-[#24324D]'
+                          }`}
+                          title="Habilitar o deshabilitar Modo Dueño de Feria para este comercio"
+                        >
+                          {fairOrganizerIds.includes(s.tenantId)
+                            ? '🎪 Dueño de Feria ✓'
+                            : '🎪 Habilitar Feria'}
+                        </button>
                       </td>
                     </tr>
                   )

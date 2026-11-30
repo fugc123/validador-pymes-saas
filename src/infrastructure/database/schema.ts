@@ -5,6 +5,49 @@ export interface MerchantRow {
   webhook_secret: string;
   status: 'active' | 'suspended' | 'pending';
   catalog_theme?: string;
+  is_fair_organizer?: boolean;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface FairRow {
+  id: string;
+  tenant_id: string;
+  title: string;
+  slug: string;
+  description: string | null;
+  dates_json: string;
+  booking_pricing_mode: 'both_days_pack' | 'per_day';
+  default_stand_price: number;
+  grid_rows: number;
+  grid_cols: number;
+  cells_json: string;
+  categories_json: string;
+  hold_minutes: number;
+  status: 'open' | 'closed';
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface FairReservationRow {
+  id: string;
+  fair_id: string;
+  tenant_id: string;
+  cell_id: string;
+  cell_label: string;
+  reserved_dates_json: string;
+  expected_amount: number;
+  reported_amount: number | null;
+  payer_name: string | null;
+  customer_phone: string | null;
+  brand_name: string | null;
+  category_name: string | null;
+  products_description: string | null;
+  status: 'hold' | 'confirmed' | 'cancelled' | 'expired';
+  hold_token: string;
+  expires_at: Date;
+  transfer_id: string | null;
+  confirmed_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -640,4 +683,52 @@ CREATE TABLE IF NOT EXISTS loyalty_coupons (
     redeemed_at TIMESTAMP WITH TIME ZONE
 );
 CREATE INDEX IF NOT EXISTS idx_loyalty_coupons_card ON loyalty_coupons(card_id, status);
+
+-- Fair Organizer Permission & Fair Matrix / Hold Tables
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS is_fair_organizer BOOLEAN DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS fairs (
+    id VARCHAR(100) PRIMARY KEY,
+    tenant_id VARCHAR(100) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    slug VARCHAR(120) UNIQUE NOT NULL,
+    description TEXT,
+    dates_json TEXT NOT NULL,
+    booking_pricing_mode VARCHAR(30) NOT NULL DEFAULT 'both_days_pack',
+    default_stand_price INTEGER NOT NULL DEFAULT 150000,
+    grid_rows INTEGER NOT NULL DEFAULT 5,
+    grid_cols INTEGER NOT NULL DEFAULT 5,
+    cells_json TEXT NOT NULL,
+    categories_json TEXT NOT NULL DEFAULT '[]',
+    hold_minutes INTEGER NOT NULL DEFAULT 15,
+    status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_fairs_tenant ON fairs(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_fairs_slug ON fairs(slug);
+
+CREATE TABLE IF NOT EXISTS fair_reservations (
+    id VARCHAR(100) PRIMARY KEY,
+    fair_id VARCHAR(100) NOT NULL REFERENCES fairs(id) ON DELETE CASCADE,
+    tenant_id VARCHAR(100) NOT NULL,
+    cell_id VARCHAR(60) NOT NULL,
+    cell_label VARCHAR(60) NOT NULL,
+    reserved_dates_json TEXT NOT NULL,
+    expected_amount INTEGER NOT NULL,
+    reported_amount INTEGER,
+    payer_name VARCHAR(255),
+    customer_phone VARCHAR(60),
+    brand_name VARCHAR(255),
+    category_name VARCHAR(120),
+    products_description TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'hold' CHECK (status IN ('hold', 'confirmed', 'cancelled', 'expired')),
+    hold_token VARCHAR(100) NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    transfer_id VARCHAR(100),
+    confirmed_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_fair_reservations_fair ON fair_reservations(fair_id, status);
 `;

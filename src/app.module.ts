@@ -14,6 +14,7 @@ import { SubscriptionController } from './presentation/controllers/subscription.
 import { CatalogController, PublicCatalogController } from './presentation/controllers/catalog.controller';
 import { LoyaltyController, PublicLoyaltyController } from './presentation/controllers/loyalty.controller';
 import { SifenController } from './presentation/controllers/sifen.controller';
+import { FairsController, PublicFairsController } from './presentation/controllers/fairs.controller';
 
 // Use Cases
 import { LoginUseCase } from './core/application/use-cases/auth/login.use-case';
@@ -45,6 +46,7 @@ import {
 import { CatalogRepository } from './infrastructure/repositories/catalog.repository';
 import { LoyaltyRepository } from './infrastructure/repositories/loyalty.repository';
 import { SifenRepository } from './infrastructure/repositories/sifen.repository';
+import { FairsRepository } from './infrastructure/repositories/fairs.repository';
 import { FactufyAdapter } from './infrastructure/sifen/factufy.adapter';
 
 import { AuthMiddleware } from './presentation/middlewares/auth.middleware';
@@ -74,6 +76,8 @@ import { AuthMiddleware } from './presentation/middlewares/auth.middleware';
     LoyaltyController,
     PublicLoyaltyController,
     SifenController,
+    FairsController,
+    PublicFairsController,
   ],
   providers: [
     {
@@ -107,6 +111,7 @@ import { AuthMiddleware } from './presentation/middlewares/auth.middleware';
     { provide: 'ICatalogRepository', useClass: CatalogRepository },
     { provide: 'ILoyaltyRepository', useClass: LoyaltyRepository },
     { provide: 'ISifenRepository', useClass: SifenRepository },
+    { provide: 'IFairRepository', useClass: FairsRepository },
     // Concrete classes bindings
     InMemoryUserRepository,
     InMemoryMerchantRepository,
@@ -120,6 +125,7 @@ import { AuthMiddleware } from './presentation/middlewares/auth.middleware';
     CatalogRepository,
     LoyaltyRepository,
     SifenRepository,
+    FairsRepository,
     FactufyAdapter,
   ],
 })

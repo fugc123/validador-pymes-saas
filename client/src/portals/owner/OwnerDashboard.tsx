@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { requestWebhookSecret, sendTestWebhook } from '../../context/webhook-requests';
 import { buildPersonalizedGasScript } from './personalized-gas-script';
 import { OwnerCatalogAndSalesPanel } from './OwnerCatalogAndSalesPanel';
+import { OwnerFairsPanel } from './OwnerFairsPanel';
 import { Package, Receipt, Store, Plus, FileCode } from 'lucide-react';
 import {
   TrendingUp,
@@ -106,7 +107,8 @@ interface MerchantBranchDto {
 
 export const OwnerDashboard: React.FC = () => {
   const { user, activeTenant, logout, token, switchTenant, availableMemberships, openTenantSelector } = useAuth();
-  const [ownerSection, setOwnerSection] = useState<'overview' | 'inventory' | 'movements'>('overview');
+  const [ownerSection, setOwnerSection] = useState<'overview' | 'inventory' | 'movements' | 'fairs'>('overview');
+  const [isFairOrganizer, setIsFairOrganizer] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
@@ -468,6 +470,23 @@ export const OwnerDashboard: React.FC = () => {
     }
   };
 
+  const fetchFairOrganizerStatus = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/v1/fairs/merchant/status', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setIsFairOrganizer(Boolean(data?.isFairOrganizer));
+      } else {
+        setIsFairOrganizer(false);
+      }
+    } catch {
+      setIsFairOrganizer(false);
+    }
+  }, [token]);
+
   const fetchAllData = useCallback(() => {
     fetchMetrics();
     fetchSub();
@@ -475,7 +494,16 @@ export const OwnerDashboard: React.FC = () => {
     fetchStores();
     fetchBranches();
     fetchSifenRequest();
-  }, [fetchMetrics, fetchSub, fetchCashiers, fetchStores, fetchBranches, fetchSifenRequest]);
+    fetchFairOrganizerStatus();
+  }, [
+    fetchMetrics,
+    fetchSub,
+    fetchCashiers,
+    fetchStores,
+    fetchBranches,
+    fetchSifenRequest,
+    fetchFairOrganizerStatus,
+  ]);
 
   const handleCreateStore = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1022,9 +1050,25 @@ Estado: Transferencia acreditada en cuenta`;
             <Receipt className="w-4 h-4" />
             <span>Movimientos y Ventas</span>
           </button>
+          {isFairOrganizer && (
+            <button
+              type="button"
+              onClick={() => setOwnerSection('fairs')}
+              className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center justify-center gap-2 ${
+                ownerSection === 'fairs'
+                  ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
+                  : 'text-purple-200 hover:text-white bg-purple-950/30 border border-purple-500/30'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Mis Ferias</span>
+            </button>
+          )}
         </div>
 
-        {ownerSection !== 'overview' ? (
+        {ownerSection === 'fairs' && isFairOrganizer ? (
+          <OwnerFairsPanel token={token} />
+        ) : ownerSection !== 'overview' ? (
           <OwnerCatalogAndSalesPanel
             token={token}
             tenantSlug={activeTenant?.tenantId || 'mi-comercio'}
