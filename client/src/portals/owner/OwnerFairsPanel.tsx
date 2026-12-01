@@ -731,8 +731,8 @@ export const OwnerFairsPanel: React.FC<OwnerFairsPanelProps> = ({ token }) => {
 
         {/* 2. Matrix Builder */}
         <div className="bg-[#151D2F] border border-[#24324D] rounded-2xl p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
                 <Grid className="w-4 h-4 text-purple-400" />
                 <span>2. Diseñador del Plano del Local ({gridRows}x{gridCols})</span>
@@ -741,71 +741,75 @@ export const OwnerFairsPanel: React.FC<OwnerFairsPanelProps> = ({ token }) => {
                 Elegí el tamaño y tocá cada casillero para definir mesas, pasillos, entradas y salidas (podés poner 1 puerta Entrada/Salida o varias separadas).
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-gray-400 font-bold">Filas</span>
-              <div className="bg-[#0B0F19] border border-[#24324D] focus-within:border-purple-500/60 rounded-xl p-1 inline-flex items-center gap-1 transition-colors">
-                <button
-                  type="button"
-                  disabled={gridRows <= 1}
-                  onClick={() => handleResizeGrid(gridRows - 1, gridCols)}
-                  className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                  aria-label="Reducir filas"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={gridRows}
-                  onChange={(e) => {
-                    const digits = e.target.value.replace(/\D/g, '');
-                    if (!digits) return;
-                    handleResizeGrid(Number(digits), gridCols);
-                  }}
-                  className="w-8 bg-transparent text-center font-mono font-bold text-white focus:outline-none"
-                />
-                <button
-                  type="button"
-                  disabled={gridRows >= 15}
-                  onClick={() => handleResizeGrid(gridRows + 1, gridCols)}
-                  className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                  aria-label="Aumentar filas"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 text-xs shrink-0">
+              <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="text-gray-400 font-bold">Filas</span>
+                <div className="bg-[#0B0F19] border border-[#24324D] focus-within:border-purple-500/60 rounded-xl p-1 inline-flex items-center gap-1 transition-colors">
+                  <button
+                    type="button"
+                    disabled={gridRows <= 1}
+                    onClick={() => handleResizeGrid(gridRows - 1, gridCols)}
+                    className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    aria-label="Reducir filas"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={gridRows}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      if (!digits) return;
+                      handleResizeGrid(Number(digits), gridCols);
+                    }}
+                    className="w-8 bg-transparent text-center font-mono font-bold text-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={gridRows >= 15}
+                    onClick={() => handleResizeGrid(gridRows + 1, gridCols)}
+                    className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    aria-label="Aumentar filas"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
               <span className="text-gray-500 font-bold px-0.5">×</span>
-              <span className="text-gray-400 font-bold">Cols</span>
-              <div className="bg-[#0B0F19] border border-[#24324D] focus-within:border-purple-500/60 rounded-xl p-1 inline-flex items-center gap-1 transition-colors">
-                <button
-                  type="button"
-                  disabled={gridCols <= 1}
-                  onClick={() => handleResizeGrid(gridRows, gridCols - 1)}
-                  className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                  aria-label="Reducir columnas"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={gridCols}
-                  onChange={(e) => {
-                    const digits = e.target.value.replace(/\D/g, '');
-                    if (!digits) return;
-                    handleResizeGrid(gridRows, Number(digits));
-                  }}
-                  className="w-8 bg-transparent text-center font-mono font-bold text-white focus:outline-none"
-                />
-                <button
-                  type="button"
-                  disabled={gridCols >= 15}
-                  onClick={() => handleResizeGrid(gridRows, gridCols + 1)}
-                  className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                  aria-label="Aumentar columnas"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
+              <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="text-gray-400 font-bold">Cols</span>
+                <div className="bg-[#0B0F19] border border-[#24324D] focus-within:border-purple-500/60 rounded-xl p-1 inline-flex items-center gap-1 transition-colors">
+                  <button
+                    type="button"
+                    disabled={gridCols <= 1}
+                    onClick={() => handleResizeGrid(gridRows, gridCols - 1)}
+                    className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    aria-label="Reducir columnas"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={gridCols}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      if (!digits) return;
+                      handleResizeGrid(gridRows, Number(digits));
+                    }}
+                    className="w-8 bg-transparent text-center font-mono font-bold text-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={gridCols >= 15}
+                    onClick={() => handleResizeGrid(gridRows, gridCols + 1)}
+                    className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    aria-label="Aumentar columnas"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
