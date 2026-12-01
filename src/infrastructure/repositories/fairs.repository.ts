@@ -290,10 +290,15 @@ export class FairsRepository implements IFairRepository {
 
   async listOrganizerTenantIds(): Promise<string[]> {
     if (this.isDbActive()) {
-      const res = await this.dbService!.query<{ id: string }>(
-        `SELECT id::text AS id FROM merchants WHERE is_fair_organizer = TRUE`,
+      const res = await this.dbService!.query<{ id: string; slug: string }>(
+        `SELECT id::text AS id, slug FROM merchants WHERE is_fair_organizer = TRUE`,
       );
-      return (res.rows || []).map((r) => r.id);
+      const identifiers = new Set<string>();
+      for (const r of res.rows || []) {
+        if (r.id) identifiers.add(r.id);
+        if (r.slug) identifiers.add(r.slug);
+      }
+      return Array.from(identifiers);
     }
     return Array.from(this.organizerTenants);
   }

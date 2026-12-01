@@ -278,6 +278,14 @@ export const SuperAdminPanel: React.FC = () => {
         body: JSON.stringify({ enabled: !currentlyEnabled }),
       });
       if (res.ok) {
+        const data = await res.json().catch(() => null);
+        const nextEnabled =
+          typeof data?.enabled === 'boolean' ? data.enabled : !currentlyEnabled;
+        setFairOrganizerIds((prev) =>
+          nextEnabled
+            ? Array.from(new Set([...prev, tenantId]))
+            : prev.filter((id) => id !== tenantId),
+        );
         await fetchFairOrganizers();
       }
     } finally {
@@ -897,9 +905,11 @@ export const SuperAdminPanel: React.FC = () => {
                           }`}
                           title="Habilitar o deshabilitar Modo Dueño de Feria para este comercio"
                         >
-                          {fairOrganizerIds.includes(s.tenantId)
-                            ? '🎪 Dueño de Feria ✓'
-                            : '🎪 Habilitar Feria'}
+                          {togglingFairTenantId === s.tenantId
+                            ? 'Guardando...'
+                            : fairOrganizerIds.includes(s.tenantId)
+                              ? '🎪 Dueño de Feria ✓'
+                              : '🎪 Habilitar Feria'}
                         </button>
                       </td>
                     </tr>

@@ -337,4 +337,18 @@ describe('Fair Organizer Module (Matrix, Doors, Cinemark Hold & SIPAP Payment)',
     );
     expect(replayAttempt.confirmed).toBe(false);
   });
+
+  it('returns both merchant UUID id and slug from listOrganizerTenantIds in DB mode so SuperAdmin subscription rows match', async () => {
+    const query = jest.fn().mockResolvedValue({
+      rows: [{ id: 'uuid-merchant-1', slug: 'feria-asuncion' }],
+    });
+    const dbRepo = new FairsRepository({ isMemoryMode: false, query } as any);
+
+    const ids = await dbRepo.listOrganizerTenantIds();
+
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('SELECT id::text AS id, slug FROM merchants WHERE is_fair_organizer = TRUE'),
+    );
+    expect(ids).toEqual(['uuid-merchant-1', 'feria-asuncion']);
+  });
 });

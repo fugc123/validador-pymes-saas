@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Grid,
   Layers,
+  Minus,
   Plus,
   RefreshCw,
   Save,
@@ -561,14 +562,22 @@ export const OwnerFairsPanel: React.FC<OwnerFairsPanelProps> = ({ token }) => {
               <label className="block text-[11px] font-bold text-gray-400 mb-1">
                 Precio Base por Mesa (Gs.) *
               </label>
-              <input
-                type="number"
-                required
-                min={0}
-                value={defaultStandPrice}
-                onChange={(e) => setDefaultStandPrice(Number(e.target.value || 0))}
-                className="w-full bg-[#0B0F19] border border-[#24324D] rounded-xl px-3.5 py-2 text-xs font-mono text-white"
-              />
+              <div className="flex items-center bg-[#0B0F19] border border-[#24324D] focus-within:border-emerald-500/60 rounded-xl overflow-hidden transition-colors">
+                <span className="px-3 py-2 text-xs font-mono font-bold text-emerald-400 bg-[#151D2F]/80 border-r border-[#24324D] select-none">
+                  Gs.
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  value={defaultStandPrice > 0 ? defaultStandPrice.toLocaleString('es-PY') : ''}
+                  onChange={(e) =>
+                    setDefaultStandPrice(Number(e.target.value.replace(/\D/g, '') || 0))
+                  }
+                  placeholder="150.000"
+                  className="w-full bg-transparent px-3 py-2 text-xs font-mono text-white focus:outline-none"
+                />
+              </div>
             </div>
           </div>
 
@@ -597,16 +606,44 @@ export const OwnerFairsPanel: React.FC<OwnerFairsPanelProps> = ({ token }) => {
 
             <div>
               <label className="block text-[11px] font-bold text-gray-400 mb-1">
-                Bloqueo Temporal Cinemark (min)
+                Tiempo de Bloqueo Temporal (min)
               </label>
-              <input
-                type="number"
-                min={5}
-                max={60}
-                value={holdMinutes}
-                onChange={(e) => setHoldMinutes(Number(e.target.value || 15))}
-                className="w-full bg-[#0B0F19] border border-[#24324D] rounded-xl px-3.5 py-2 text-xs font-mono text-white"
-              />
+              <div className="bg-[#0B0F19] border border-[#24324D] focus-within:border-purple-500/60 rounded-xl p-1 flex items-center justify-between gap-1 transition-colors">
+                <button
+                  type="button"
+                  disabled={holdMinutes <= 5}
+                  onClick={() => setHoldMinutes((prev) => Math.max(5, prev - 5))}
+                  className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  aria-label="Reducir minutos de bloqueo"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <div className="flex items-center justify-center gap-1 flex-1">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={holdMinutes || ''}
+                    onChange={(e) => {
+                      const raw = e.target.value.replace(/\D/g, '');
+                      setHoldMinutes(raw ? Math.min(60, Number(raw)) : 0);
+                    }}
+                    onBlur={() =>
+                      setHoldMinutes((prev) => Math.max(5, Math.min(60, prev || 15)))
+                    }
+                    className="w-10 bg-transparent text-center text-xs font-mono font-bold text-white focus:outline-none"
+                  />
+                  <span className="text-[11px] font-mono text-gray-500 select-none">min</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={holdMinutes >= 60}
+                  onClick={() => setHoldMinutes((prev) => Math.min(60, prev + 5))}
+                  className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  aria-label="Aumentar minutos de bloqueo"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             {selectedFairId && (
@@ -704,26 +741,72 @@ export const OwnerFairsPanel: React.FC<OwnerFairsPanelProps> = ({ token }) => {
                 Elegí el tamaño y tocá cada casillero para definir mesas, pasillos, entradas y salidas (podés poner 1 puerta Entrada/Salida o varias separadas).
               </p>
             </div>
-            <div className="flex items-center gap-2 text-xs">
-              <label className="text-gray-400 font-bold">Filas</label>
-              <input
-                type="number"
-                min={1}
-                max={15}
-                value={gridRows}
-                onChange={(e) => handleResizeGrid(Number(e.target.value || 1), gridCols)}
-                className="w-14 bg-[#0B0F19] border border-[#24324D] rounded-lg px-2 py-1 text-center font-mono text-white"
-              />
-              <span className="text-gray-500">×</span>
-              <label className="text-gray-400 font-bold">Cols</label>
-              <input
-                type="number"
-                min={1}
-                max={15}
-                value={gridCols}
-                onChange={(e) => handleResizeGrid(gridRows, Number(e.target.value || 1))}
-                className="w-14 bg-[#0B0F19] border border-[#24324D] rounded-lg px-2 py-1 text-center font-mono text-white"
-              />
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-gray-400 font-bold">Filas</span>
+              <div className="bg-[#0B0F19] border border-[#24324D] focus-within:border-purple-500/60 rounded-xl p-1 inline-flex items-center gap-1 transition-colors">
+                <button
+                  type="button"
+                  disabled={gridRows <= 1}
+                  onClick={() => handleResizeGrid(gridRows - 1, gridCols)}
+                  className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  aria-label="Reducir filas"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={gridRows}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    if (!digits) return;
+                    handleResizeGrid(Number(digits), gridCols);
+                  }}
+                  className="w-8 bg-transparent text-center font-mono font-bold text-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={gridRows >= 15}
+                  onClick={() => handleResizeGrid(gridRows + 1, gridCols)}
+                  className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  aria-label="Aumentar filas"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <span className="text-gray-500 font-bold px-0.5">×</span>
+              <span className="text-gray-400 font-bold">Cols</span>
+              <div className="bg-[#0B0F19] border border-[#24324D] focus-within:border-purple-500/60 rounded-xl p-1 inline-flex items-center gap-1 transition-colors">
+                <button
+                  type="button"
+                  disabled={gridCols <= 1}
+                  onClick={() => handleResizeGrid(gridRows, gridCols - 1)}
+                  className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  aria-label="Reducir columnas"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={gridCols}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    if (!digits) return;
+                    handleResizeGrid(gridRows, Number(digits));
+                  }}
+                  className="w-8 bg-transparent text-center font-mono font-bold text-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={gridCols >= 15}
+                  onClick={() => handleResizeGrid(gridRows, gridCols + 1)}
+                  className="w-7 h-7 rounded-lg bg-[#151D2F] hover:bg-purple-600/30 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  aria-label="Aumentar columnas"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -814,24 +897,36 @@ export const OwnerFairsPanel: React.FC<OwnerFairsPanelProps> = ({ token }) => {
               </div>
               {selectedCell.type === 'stand' && (
                 <div>
-                  <label className="block text-[10px] text-gray-400 mb-1">
+                  <label className="block text-[10px] font-bold text-gray-400 mb-1">
                     Precio específico (Gs.)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={selectedCell.price ?? defaultStandPrice}
-                    onChange={(e) =>
-                      setCells((prev) =>
-                        prev.map((c) =>
-                          c.id === selectedCell.id
-                            ? { ...c, price: Number(e.target.value || 0) }
-                            : c,
-                        ),
-                      )
-                    }
-                    className="bg-[#151D2F] border border-[#24324D] rounded-lg px-2.5 py-1.5 font-mono text-white w-32"
-                  />
+                  <div className="bg-[#151D2F] border border-[#24324D] focus-within:border-purple-500/60 rounded-xl overflow-hidden flex items-center w-44 transition-colors">
+                    <span className="bg-[#0B0F19] text-purple-300 border-r border-[#24324D] px-2.5 py-1.5 text-xs font-mono font-bold select-none">
+                      Gs.
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={
+                        (selectedCell.price ?? defaultStandPrice) > 0
+                          ? Number(selectedCell.price ?? defaultStandPrice).toLocaleString('es-PY')
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value.replace(/\D/g, '');
+                        const nextPrice = raw ? Number(raw) : 0;
+                        setCells((prev) =>
+                          prev.map((c) =>
+                            c.id === selectedCell.id
+                              ? { ...c, price: nextPrice }
+                              : c,
+                          ),
+                        );
+                      }}
+                      placeholder={defaultStandPrice.toLocaleString('es-PY')}
+                      className="w-full bg-transparent px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none"
+                    />
+                  </div>
                 </div>
               )}
             </div>

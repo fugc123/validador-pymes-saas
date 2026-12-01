@@ -92,7 +92,7 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [selectedCell, setSelectedCell] = useState<PublicFairCell | null>(null);
 
-  // Active Cinemark-style hold state
+  // Active temporary hold state
   const [myHold, setMyHold] = useState<MyHoldSession | null>(() => {
     try {
       const saved = localStorage.getItem(`fair_hold_${slug}`);
@@ -240,7 +240,7 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
       localStorage.setItem(`fair_hold_${slug}`, JSON.stringify(holdSession));
       setMyHold(holdSession);
       setSelectedCell(null);
-      setReportedAmount(String(holdSession.expectedAmount));
+      setReportedAmount(holdSession.expectedAmount.toLocaleString('es-PY'));
       await loadFair();
     } catch (err: any) {
       setActionMessage({ type: 'error', text: err.message || 'Error al bloquear la mesa.' });
@@ -419,7 +419,7 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
           </div>
         )}
 
-        {/* Active Cinemark Hold Payment Form */}
+        {/* Active Temporary Hold Payment Form */}
         {myHold && (
           <div className="bg-[#151D2F] border-2 border-amber-500/60 rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#24324D] pb-4">
@@ -551,13 +551,23 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
                   <label className="block text-[11px] font-bold text-emerald-300 mb-1">
                     Monto Exacto Transferido (Gs.) *
                   </label>
-                  <input
-                    type="number"
-                    required
-                    value={reportedAmount}
-                    onChange={(e) => setReportedAmount(e.target.value)}
-                    className="w-full bg-[#0B0F19] border border-emerald-500/40 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white"
-                  />
+                  <div className="flex items-center bg-[#0B0F19] border border-emerald-500/40 focus-within:border-emerald-400 rounded-xl overflow-hidden transition-colors">
+                    <span className="px-3 py-2.5 text-xs font-mono font-bold text-emerald-400 bg-[#151D2F]/80 border-r border-emerald-500/30 select-none">
+                      Gs.
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={reportedAmount}
+                      onChange={(e) => {
+                        const raw = e.target.value.replace(/\D/g, '');
+                        setReportedAmount(raw ? Number(raw).toLocaleString('es-PY') : '');
+                      }}
+                      placeholder={myHold.expectedAmount.toLocaleString('es-PY')}
+                      className="w-full bg-transparent px-3.5 py-2.5 text-xs font-mono text-white focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
