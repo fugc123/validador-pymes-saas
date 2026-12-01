@@ -143,9 +143,14 @@ export class UpdateFairReservationStatusDto {
 }
 
 export class CreateFairHoldDto {
+  @IsOptional()
   @IsString()
   @MaxLength(60)
-  cellId!: string;
+  cellId?: string;
+
+  @IsOptional()
+  @IsArray()
+  cellIds?: string[];
 
   @IsOptional()
   @IsArray()
@@ -177,8 +182,9 @@ export class ConfirmFairPaymentDto {
   @MaxLength(120)
   holdToken!: string;
 
+  @IsOptional()
   @IsNumber()
-  reportedAmount!: number;
+  reportedAmount?: number;
 
   @IsString()
   @MaxLength(200)
@@ -362,9 +368,16 @@ export class PublicFairsController {
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.CREATED)
   async createPublicHold(@Param('slug') slug: string, @Body() dto: CreateFairHoldDto) {
-    const reservation = await this.fairRepo.createHold({
+    const requestedCellIds =
+      Array.isArray(dto.cellIds) && dto.cellIds.length > 0
+        ? dto.cellIds
+        : dto.cellId
+          ? [dto.cellId]
+          : [];
+
+    const reservations = await this.fairRepo.createHoldGroup({
       slug,
-      cellId: dto.cellId,
+      cellIds: requestedCellIds,
       selectedDates: dto.selectedDates,
       brandName: dto.brandName,
       customerPhone: dto.customerPhone,
@@ -372,18 +385,23 @@ export class PublicFairsController {
       productsDescription: dto.productsDescription,
     });
 
+    const totalExpectedAmount = reservations.reduce((sum, r) => sum + r.expectedAmount, 0);
+    const summaries = reservations.map((r) => ({
+      id: r.id,
+      fairId: r.fairId,
+      cellId: r.cellId,
+      cellLabel: r.cellLabel,
+      reservedDates: r.reservedDates,
+      expectedAmount: r.expectedAmount,
+      status: r.status,
+      expiresAt: r.expiresAt,
+    }));
+
     return {
-      reservation: {
-        id: reservation.id,
-        fairId: reservation.fairId,
-        cellId: reservation.cellId,
-        cellLabel: reservation.cellLabel,
-        reservedDates: reservation.reservedDates,
-        expectedAmount: reservation.expectedAmount,
-        status: reservation.status,
-        expiresAt: reservation.expiresAt,
-      },
-      holdToken: reservation.holdToken,
+      reservation: summaries[0],
+      reservations: summaries,
+      totalExpectedAmount,
+      holdToken: reservations[0].holdToken,
     };
   }
 
@@ -404,11 +422,18 @@ export class PublicFairsController {
     if (!existing) {
       throw new NotFoundException('Reserva temporal no encontrada.');
     }
+    if (existing.holdToken !== dto.holdToken) {
+      throw new ForbiddenException('Token de bloqueo temporal inválido.');
+    }
+
+    const groupAll = await this.fairRepo.findReservationsByHoldToken(fair.id, dto.holdToken);
+    const activeGroup = groupAll.filter((r) => r.status !== 'cancelled');
+    const targetGroup = activeGroup.length > 0 ? activeGroup : [existing];
+    const totalExpectedAmount = targetGroup.reduce((sum, r) => sum + r.expectedAmount, 0);
 
     const brandName = (dto.brandName || '').trim();
     const customerPhone = (dto.customerPhone || '').trim();
     const payerName = (dto.payerName || '').trim();
-    const reportedAmount = Math.round(Number(dto.reportedAmount || 0));
 
     if (brandName.length < 2) {
       throw new BadRequestException('Ingresá el nombre del feriante o de tu tienda.');
@@ -419,15 +444,18 @@ export class PublicFairsController {
     if (payerName.length < 2) {
       throw new BadRequestException('Ingresá el nombre completo del titular de la cuenta que envió la transferencia.');
     }
-    if (reportedAmount !== existing.expectedAmount) {
-      throw new BadRequestException(
-        `El monto transferido informado (Gs. ${reportedAmount.toLocaleString('es-PY')}) no coincide con el precio de la mesa (Gs. ${existing.expectedAmount.toLocaleString('es-PY')}).`,
-      );
+    if (dto.reportedAmount !== undefined && dto.reportedAmount !== null) {
+      const reportedAmount = Math.round(Number(dto.reportedAmount));
+      if (reportedAmount !== totalExpectedAmount) {
+        throw new BadRequestException(
+          `El monto transferido (Gs. ${reportedAmount.toLocaleString('es-PY')}) no coincide con el total de la reserva (Gs. ${totalExpectedAmount.toLocaleString('es-PY')}).`,
+        );
+      }
     }
 
     const verifyRes = await this.verifyTransferUseCase.execute({
       tenantId: fair.tenantId,
-      amount: existing.expectedAmount,
+      amount: totalExpectedAmount,
       payerFilter: payerName,
       maxAgeMinutes: 180,
     });
@@ -439,7 +467,7 @@ export class PublicFairsController {
         message:
           verifyRes.replayDetected
             ? 'Esa transferencia ya fue utilizada anteriormente para otra operación. Realizá una transferencia nueva o revisá el titular.'
-            : 'Todavía no detectamos esa transferencia en el banco. Tu mesa sigue bloqueada mientras corre el reloj; probá de nuevo en unos segundos.',
+            : 'Todavía no detectamos esa transferencia en el banco. Tu bloqueo sigue activo mientras corre el reloj; probá de nuevo en unos segundos.',
       };
     }
 
@@ -463,11 +491,11 @@ export class PublicFairsController {
       cashierUserId: claimUserId,
     });
 
-    const confirmedRes = await this.fairRepo.confirmHoldWithPayment({
+    const confirmedGroup = await this.fairRepo.confirmHoldGroupWithPayment({
       fairId: fair.id,
       reservationId: existing.id,
       holdToken: dto.holdToken,
-      reportedAmount,
+      reportedAmount: totalExpectedAmount,
       payerName,
       customerPhone,
       brandName,
@@ -476,11 +504,20 @@ export class PublicFairsController {
       transferId: selectedTransfer.id,
     });
 
+    const primaryConfirmed =
+      confirmedGroup.find((r) => r.id === existing.id) || confirmedGroup[0];
+    const labelsText = confirmedGroup.map((r) => r.cellLabel).join(', ');
+
     return {
       confirmed: true,
       status: 'confirmed',
-      message: `¡Pago verificado! La mesa ${confirmedRes.cellLabel} ya quedó confirmada para ${confirmedRes.brandName}.`,
-      reservation: confirmedRes,
+      message:
+        confirmedGroup.length > 1
+          ? `¡Pago verificado! Las mesas ${labelsText} ya quedaron confirmadas para ${primaryConfirmed.brandName}.`
+          : `¡Pago verificado! La mesa ${primaryConfirmed.cellLabel} ya quedó confirmada para ${primaryConfirmed.brandName}.`,
+      reservation: primaryConfirmed,
+      reservations: confirmedGroup,
+      totalExpectedAmount,
     };
   }
 

@@ -8,7 +8,10 @@ import {
   DoorClosed,
   DoorOpen,
   Layers,
+  Lock,
+  Minus,
   Phone,
+  Plus,
   Sparkles,
   Store,
   Tag,
@@ -70,8 +73,8 @@ interface ConfirmedReservationPublic {
 interface MyHoldSession {
   reservationId: string;
   holdToken: string;
-  cellId: string;
-  cellLabel: string;
+  cellIds: string[];
+  cellLabels: string[];
   reservedDates: string[];
   expectedAmount: number;
   expiresAt: string;
@@ -90,19 +93,35 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
   const [error, setError] = useState<string | null>(null);
 
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
-  const [selectedCell, setSelectedCell] = useState<PublicFairCell | null>(null);
+  const [desiredStandCount, setDesiredStandCount] = useState<number>(1);
+  const [selectedCells, setSelectedCells] = useState<PublicFairCell[]>([]);
 
   // Active temporary hold state
   const [myHold, setMyHold] = useState<MyHoldSession | null>(() => {
     try {
       const saved = localStorage.getItem(`fair_hold_${slug}`);
       if (!saved) return null;
-      const parsed: MyHoldSession = JSON.parse(saved);
+      const parsed = JSON.parse(saved);
       if (new Date(parsed.expiresAt).getTime() <= Date.now()) {
         localStorage.removeItem(`fair_hold_${slug}`);
         return null;
       }
-      return parsed;
+      const cellIds: string[] = Array.isArray(parsed.cellIds)
+        ? parsed.cellIds
+        : parsed.cellId
+          ? [parsed.cellId]
+          : [];
+      const cellLabels: string[] = Array.isArray(parsed.cellLabels)
+        ? parsed.cellLabels
+        : parsed.cellLabel
+          ? [parsed.cellLabel]
+          : [];
+      if (cellIds.length === 0) return null;
+      return {
+        ...parsed,
+        cellIds,
+        cellLabels,
+      };
     } catch {
       return null;
     }
@@ -115,7 +134,6 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
   const [productsDescription, setProductsDescription] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [payerName, setPayerName] = useState('');
-  const [reportedAmount, setReportedAmount] = useState('');
 
   const [holdingBusy, setHoldingBusy] = useState(false);
   const [confirmingBusy, setConfirmingBusy] = useState(false);
@@ -124,7 +142,7 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
     text: string;
   } | null>(null);
   const [confirmedSuccess, setConfirmedSuccess] = useState<{
-    cellLabel: string;
+    cellLabels: string[];
     brandName: string;
     reservedDates: string[];
   } | null>(null);
@@ -193,6 +211,53 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
     return fair.bookingPricingMode === 'both_days_pack' ? fair.dates : selectedDates;
   }, [fair, selectedDates]);
 
+  const freeStandCount = useMemo(() => {
+    if (!fair) return 0;
+    return fair.cells.filter((cell) => {
+      if (cell.type !== 'stand') return false;
+      const busyConfirmed = confirmedReservations.some(
+        (r) =>
+          r.cellId === cell.id &&
+          r.reservedDates.some((d) => activeDatesForDisplay.includes(d)),
+      );
+      const busyHold = holds.some(
+        (h) =>
+          h.cellId === cell.id &&
+          h.reservedDates.some((d) => activeDatesForDisplay.includes(d)),
+      );
+      return !busyConfirmed && !busyHold;
+    }).length;
+  }, [fair, confirmedReservations, holds, activeDatesForDisplay]);
+
+  const maxSelectableStands = Math.max(1, Math.min(20, freeStandCount || 1));
+
+  const handleChangeDesiredStandCount = (nextCount: number) => {
+    const clamped = Math.max(1, Math.min(maxSelectableStands, Math.floor(nextCount || 1)));
+    setDesiredStandCount(clamped);
+    setActionMessage(null);
+    setSelectedCells((prev) => (prev.length > clamped ? prev.slice(0, clamped) : prev));
+  };
+
+  const handleToggleCell = (cell: PublicFairCell) => {
+    setActionMessage(null);
+    setSelectedCells((prev) => {
+      if (prev.some((c) => c.id === cell.id)) {
+        return prev.filter((c) => c.id !== cell.id);
+      }
+      if (desiredStandCount === 1) {
+        return [cell];
+      }
+      if (prev.length < desiredStandCount) {
+        return [...prev, cell];
+      }
+      setActionMessage({
+        type: 'warning',
+        text: `Ya seleccionaste ${desiredStandCount} mesas. Desmarcá una o aumentá la cantidad arriba.`,
+      });
+      return prev;
+    });
+  };
+
   const computeCellPrice = (cell: PublicFairCell): number => {
     if (!fair) return 0;
     const unit = cell.price && cell.price > 0 ? cell.price : fair.defaultStandPrice;
@@ -200,7 +265,7 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
     return unit * Math.max(1, activeDatesForDisplay.length);
   };
 
-  const handleStartHold = async (cell: PublicFairCell) => {
+  const handleStartHold = async () => {
     if (!fair || fair.status === 'closed' || fair.isAllDatesPast) return;
     setActionMessage(null);
     setConfirmedSuccess(null);
@@ -208,7 +273,15 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
     if (fair.bookingPricingMode === 'per_day' && selectedDates.length === 0) {
       setActionMessage({
         type: 'warning',
-        text: 'Seleccioná primero qué día(s) querés reservar antes de elegir tu mesa.',
+        text: 'Seleccioná primero qué día(s) querés reservar antes de elegir tus mesas.',
+      });
+      return;
+    }
+
+    if (selectedCells.length !== desiredStandCount || selectedCells.length === 0) {
+      setActionMessage({
+        type: 'warning',
+        text: `Elegí ${desiredStandCount} ${desiredStandCount === 1 ? 'mesa' : 'mesas'} en el plano antes de continuar.`,
       });
       return;
     }
@@ -219,31 +292,45 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          cellId: cell.id,
+          cellIds: selectedCells.map((c) => c.id),
           selectedDates: activeDatesForDisplay,
         }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(json?.message || 'No se pudo bloquear esa mesa.');
+        throw new Error(json?.message || 'No se pudieron bloquear las mesas seleccionadas.');
       }
+
+      const createdList: Array<{
+        id: string;
+        cellId: string;
+        cellLabel: string;
+        reservedDates: string[];
+        expectedAmount: number;
+        expiresAt: string;
+      }> =
+        Array.isArray(json.reservations) && json.reservations.length > 0
+          ? json.reservations
+          : [json.reservation];
 
       const holdSession: MyHoldSession = {
         reservationId: json.reservation.id,
         holdToken: json.holdToken,
-        cellId: json.reservation.cellId,
-        cellLabel: json.reservation.cellLabel,
+        cellIds: createdList.map((r) => r.cellId),
+        cellLabels: createdList.map((r) => r.cellLabel),
         reservedDates: json.reservation.reservedDates,
-        expectedAmount: json.reservation.expectedAmount,
+        expectedAmount:
+          typeof json.totalExpectedAmount === 'number'
+            ? json.totalExpectedAmount
+            : createdList.reduce((sum, r) => sum + Number(r.expectedAmount || 0), 0),
         expiresAt: json.reservation.expiresAt,
       };
       localStorage.setItem(`fair_hold_${slug}`, JSON.stringify(holdSession));
       setMyHold(holdSession);
-      setSelectedCell(null);
-      setReportedAmount(holdSession.expectedAmount.toLocaleString('es-PY'));
+      setSelectedCells([]);
       await loadFair();
     } catch (err: any) {
-      setActionMessage({ type: 'error', text: err.message || 'Error al bloquear la mesa.' });
+      setActionMessage({ type: 'error', text: err.message || 'Error al bloquear las mesas.' });
       await loadFair();
     } finally {
       setHoldingBusy(false);
@@ -255,12 +342,6 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
     if (!myHold) return;
     setActionMessage(null);
 
-    const numericAmount = Number(String(reportedAmount).replace(/[^0-9]/g, ''));
-    if (!numericAmount || numericAmount <= 0) {
-      setActionMessage({ type: 'error', text: 'Ingresá el monto exacto que transferiste.' });
-      return;
-    }
-
     setConfirmingBusy(true);
     try {
       const res = await fetch(
@@ -270,7 +351,7 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             holdToken: myHold.holdToken,
-            reportedAmount: numericAmount,
+            reportedAmount: myHold.expectedAmount,
             payerName: payerName.trim(),
             customerPhone: customerPhone.trim(),
             brandName: brandName.trim(),
@@ -287,7 +368,7 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
       if (json?.confirmed) {
         localStorage.removeItem(`fair_hold_${slug}`);
         setConfirmedSuccess({
-          cellLabel: myHold.cellLabel,
+          cellLabels: myHold.cellLabels,
           brandName: brandName.trim(),
           reservedDates: myHold.reservedDates,
         });
@@ -298,7 +379,7 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
           type: 'warning',
           text:
             json?.message ||
-            'Aún no encontramos la transferencia en el banco. Tu mesa sigue guardada mientras corre el reloj.',
+            'Aún no encontramos la transferencia en el banco. Tus mesas siguen guardadas mientras corre el reloj.',
         });
       }
     } catch (err: any) {
@@ -395,7 +476,10 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
             <CheckCircle2 className="w-7 h-7 text-emerald-400 shrink-0" />
             <div>
               <div className="text-sm font-extrabold text-emerald-300">
-                ¡Transferencia Verificada! Mesa {confirmedSuccess.cellLabel} Confirmada
+                ¡Transferencia Verificada!{' '}
+                {confirmedSuccess.cellLabels.length > 1 ? 'Mesas' : 'Mesa'}{' '}
+                {confirmedSuccess.cellLabels.join(', ')}{' '}
+                {confirmedSuccess.cellLabels.length > 1 ? 'Confirmadas' : 'Confirmada'}
               </div>
               <p className="text-xs text-gray-200 mt-1">
                 Tu tienda <strong>{confirmedSuccess.brandName}</strong> ya quedó registrada para{' '}
@@ -426,7 +510,11 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
               <div>
                 <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
                   <Timer className="w-4 h-4 animate-pulse" />
-                  <span>Mesa {myHold.cellLabel} Guardada Temporalmente (Aún sin confirmar)</span>
+                  <span>
+                    {myHold.cellLabels.length > 1
+                      ? `Mesas ${myHold.cellLabels.join(', ')} (${myHold.cellLabels.length} mesas) Guardadas Temporalmente (Aún sin confirmar)`
+                      : `Mesa ${myHold.cellLabels[0] || ''} Guardada Temporalmente (Aún sin confirmar)`}
+                  </span>
                 </div>
                 <div className="text-lg font-black text-white mt-0.5">
                   Total a Transferir: Gs. {myHold.expectedAmount.toLocaleString('es-PY')}
@@ -448,7 +536,7 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
                   onClick={handleReleaseHold}
                   className="px-3 py-2 bg-[#0B0F19] hover:bg-red-500/20 text-gray-300 hover:text-red-300 border border-[#24324D] rounded-xl text-xs font-bold"
                 >
-                  Cambiar Mesa
+                  {myHold.cellLabels.length > 1 ? 'Cambiar Mesas' : 'Cambiar Mesa'}
                 </button>
               </div>
             </div>
@@ -548,26 +636,31 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-emerald-300 mb-1">
-                    Monto Exacto Transferido (Gs.) *
+                  <label className="flex items-center justify-between text-[11px] font-bold text-emerald-300 mb-1">
+                    <span className="inline-flex items-center gap-1">
+                      <Lock className="w-3 h-3" />
+                      <span>Monto Exacto Transferido (Gs.) *</span>
+                    </span>
+                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                      Monto fijo
+                    </span>
                   </label>
-                  <div className="flex items-center bg-[#0B0F19] border border-emerald-500/40 focus-within:border-emerald-400 rounded-xl overflow-hidden transition-colors">
+                  <div className="bg-[#0B0F19]/80 border border-emerald-500/40 rounded-xl overflow-hidden flex items-center cursor-not-allowed">
                     <span className="px-3 py-2.5 text-xs font-mono font-bold text-emerald-400 bg-[#151D2F]/80 border-r border-emerald-500/30 select-none">
                       Gs.
                     </span>
                     <input
                       type="text"
-                      inputMode="numeric"
-                      required
-                      value={reportedAmount}
-                      onChange={(e) => {
-                        const raw = e.target.value.replace(/\D/g, '');
-                        setReportedAmount(raw ? Number(raw).toLocaleString('es-PY') : '');
-                      }}
-                      placeholder={myHold.expectedAmount.toLocaleString('es-PY')}
-                      className="w-full bg-transparent px-3.5 py-2.5 text-xs font-mono text-white focus:outline-none"
+                      readOnly
+                      aria-readonly="true"
+                      tabIndex={-1}
+                      value={myHold.expectedAmount.toLocaleString('es-PY')}
+                      className="w-full bg-transparent px-3.5 py-2.5 text-xs font-mono font-bold text-emerald-300 select-all cursor-not-allowed focus:outline-none"
                     />
                   </div>
+                  <p className="text-[10px] text-gray-400 mt-1">
+                    Calculado automáticamente según tus mesas seleccionadas (no editable).
+                  </p>
                 </div>
               </div>
 
@@ -578,7 +671,9 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
               >
                 {confirmingBusy
                   ? 'Verificando transferencia en SIPAP...'
-                  : 'Ya Transferí — Verificar Pago y Confirmar Mesa'}
+                  : myHold.cellLabels.length > 1
+                    ? 'Ya Transferí — Verificar Pago y Confirmar Mesas'
+                    : 'Ya Transferí — Verificar Pago y Confirmar Mesa'}
               </button>
             </form>
           </div>
@@ -607,6 +702,7 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
                   disabled={fair.bookingPricingMode === 'both_days_pack' || isDateClosed}
                   onClick={() => {
                     if (fair.bookingPricingMode !== 'per_day' || isDateClosed) return;
+                    setSelectedCells([]);
                     setSelectedDates((prev) =>
                       prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort(),
                     );
@@ -640,6 +736,55 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
               <span className="text-amber-200">🚪 Salida</span>
             </div>
           </div>
+
+          {!myHold && !isClosed && (
+            <div className="bg-[#0B0F19] border border-[#24324D] rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-extrabold text-white">
+                  ¿Cuántas mesas querés reservar?
+                </div>
+                <div className="text-[11px] text-gray-400">
+                  Primero elegí la cantidad y después tocá tus mesas libres en el mapa (
+                  {freeStandCount} disponibles).
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="bg-[#151D2F] border border-[#24324D] rounded-xl p-1 inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={desiredStandCount <= 1}
+                    onClick={() => handleChangeDesiredStandCount(desiredStandCount - 1)}
+                    className="w-7 h-7 rounded-lg bg-[#0B0F19] hover:bg-emerald-500/20 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    aria-label="Reducir cantidad de mesas"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="w-10 text-center text-xs font-mono font-extrabold text-white">
+                    {desiredStandCount}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={desiredStandCount >= maxSelectableStands || freeStandCount === 0}
+                    onClick={() => handleChangeDesiredStandCount(desiredStandCount + 1)}
+                    className="w-7 h-7 rounded-lg bg-[#0B0F19] hover:bg-emerald-500/20 border border-[#24324D] text-gray-200 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    aria-label="Aumentar cantidad de mesas"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-mono font-bold border ${
+                    selectedCells.length === desiredStandCount && selectedCells.length > 0
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  }`}
+                >
+                  Elegidas: {selectedCells.length} / {desiredStandCount}{' '}
+                  {desiredStandCount === 1 ? 'mesa' : 'mesas'}
+                </span>
+              </div>
+            </div>
+          )}
 
           <div className="overflow-x-auto pb-2">
             <div
@@ -678,7 +823,8 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
                     h.cellId === cell.id &&
                     h.reservedDates.some((d) => activeDatesForDisplay.includes(d)),
                 );
-                const isMine = myHold?.cellId === cell.id;
+                const isMine = Boolean(myHold?.cellIds.includes(cell.id));
+                const isPicked = selectedCells.some((c) => c.id === cell.id);
                 const price = computeCellPrice(cell);
 
                 const disabled =
@@ -689,13 +835,13 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
                     key={cell.id}
                     type="button"
                     disabled={disabled}
-                    onClick={() => setSelectedCell(cell)}
+                    onClick={() => handleToggleCell(cell)}
                     className={`p-2 rounded-xl border min-h-[66px] flex flex-col items-center justify-center text-center transition-all ${
                       matchingConfirmed
                         ? 'bg-rose-500/15 border-rose-500/40 text-rose-200 cursor-not-allowed'
                         : isMine || matchingHold
                           ? 'bg-amber-500/20 border-amber-400 text-amber-200 cursor-not-allowed'
-                          : selectedCell?.id === cell.id
+                          : isPicked
                             ? 'bg-emerald-500 text-gray-950 border-white shadow-lg'
                             : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/25'
                     }`}
@@ -720,36 +866,51 @@ export const PublicFairView: React.FC<PublicFairViewProps> = ({ slug, onBackHome
             </div>
           </div>
 
-          {selectedCell && !myHold && !isClosed && (
+          {selectedCells.length > 0 && !myHold && !isClosed && (
             <div className="bg-[#0B0F19] border border-emerald-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="text-sm font-extrabold text-white">
-                  Mesa seleccionada: {selectedCell.label}
-                </div>
-                <div className="text-xs text-emerald-400 font-mono font-bold">
-                  Valor: Gs. {computeCellPrice(selectedCell).toLocaleString('es-PY')} • Fechas:{' '}
-                  {activeDatesForDisplay.join(', ')}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedCell(null)}
-                  className="px-3 py-2 bg-[#151D2F] text-gray-300 rounded-xl text-xs font-bold"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  disabled={holdingBusy}
-                  onClick={() => handleStartHold(selectedCell)}
-                  className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-gray-950 font-extrabold text-xs rounded-xl shadow-lg"
-                >
-                  {holdingBusy
-                    ? 'Bloqueando mesa...'
-                    : `Apartar Mesa (${fair.holdMinutes} min) y Pagar`}
-                </button>
-              </div>
+              {(() => {
+                const totalSelectedPrice = selectedCells.reduce(
+                  (sum, c) => sum + computeCellPrice(c),
+                  0,
+                );
+                const remainingToSelect = Math.max(0, desiredStandCount - selectedCells.length);
+                return (
+                  <>
+                    <div>
+                      <div className="text-sm font-extrabold text-white">
+                        {selectedCells.length > 1 ? 'Mesas seleccionadas' : 'Mesa seleccionada'}:{' '}
+                        {selectedCells.map((c) => c.label).join(', ')} ({selectedCells.length}/
+                        {desiredStandCount})
+                      </div>
+                      <div className="text-xs text-emerald-400 font-mono font-bold">
+                        Total: Gs. {totalSelectedPrice.toLocaleString('es-PY')} • Fechas:{' '}
+                        {activeDatesForDisplay.join(', ')}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCells([])}
+                        className="px-3 py-2 bg-[#151D2F] text-gray-300 rounded-xl text-xs font-bold"
+                      >
+                        Limpiar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={holdingBusy || remainingToSelect > 0}
+                        onClick={handleStartHold}
+                        className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-gray-950 font-extrabold text-xs rounded-xl shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {holdingBusy
+                          ? 'Bloqueando...'
+                          : remainingToSelect > 0
+                            ? `Te falta elegir ${remainingToSelect} ${remainingToSelect === 1 ? 'mesa' : 'mesas'}`
+                            : `Apartar ${selectedCells.length} ${selectedCells.length === 1 ? 'Mesa' : 'Mesas'} (${fair.holdMinutes} min) y Pagar`}
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           )}
         </div>

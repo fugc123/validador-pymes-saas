@@ -351,4 +351,99 @@ describe('Fair Organizer Module (Matrix, Doors, Cinemark Hold & SIPAP Payment)',
     );
     expect(ids).toEqual(['uuid-merchant-1', 'feria-asuncion']);
   });
+
+  it('holds multiple stands under one shared holdToken, rejects tampered amounts, confirms all with one SIPAP transfer, and releases all together', async () => {
+    const tenantSlug = 'org-multimesa';
+    await fairRepo.setFairOrganizerEnabled(tenantSlug, true);
+    const day = futureDate(6);
+    const cells: FairCell[] = [
+      { id: 'r0c0', row: 0, col: 0, type: 'stand', label: 'M1', price: 150000 },
+      { id: 'r0c1', row: 0, col: 1, type: 'stand', label: 'M2', price: 200000 },
+      { id: 'r0c2', row: 0, col: 2, type: 'stand', label: 'M3', price: 150000 },
+      { id: 'r1c0', row: 1, col: 0, type: 'entrance_exit', label: 'Puerta' },
+      { id: 'r1c1', row: 1, col: 1, type: 'stand', label: 'M4', price: 150000 },
+    ];
+
+    await fairRepo.createFair({
+      tenantId: tenantSlug,
+      title: 'Feria Multi Mesa',
+      slug: 'feria-multimesa',
+      dates: [day],
+      defaultStandPrice: 150000,
+      gridRows: 2,
+      gridCols: 3,
+      cells,
+    });
+
+    // 1. Reserve 2 stands together
+    const multiHold = await publicController.createPublicHold('feria-multimesa', {
+      cellIds: ['r0c0', 'r0c1'],
+      selectedDates: [day],
+    });
+    expect(multiHold.reservations).toHaveLength(2);
+    expect(multiHold.totalExpectedAmount).toBe(350000);
+
+    // Another user cannot hold r0c1 while r0c0+r0c1 are locked
+    await expect(
+      publicController.createPublicHold('feria-multimesa', {
+        cellIds: ['r0c1'],
+        selectedDates: [day],
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    // 2. Tampered reportedAmount is rejected
+    await expect(
+      publicController.confirmHoldPayment('feria-multimesa', multiHold.reservation.id, {
+        holdToken: multiHold.holdToken,
+        reportedAmount: 150000,
+        payerName: 'CARLOS BENITEZ',
+        customerPhone: '0981222333',
+        brandName: 'Tienda Michis',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // 3. Combined SIPAP transfer confirms both stands atomically
+    await transferRepo.save(
+      new Transfer({
+        tenantId: tenantSlug,
+        operationId: 'SIPAP-MULTI-001',
+        operationDate: day,
+        payerName: 'CARLOS BENITEZ',
+        payerBank: 'Ueno Bank',
+        amount: 350000,
+        status: 'pending',
+        createdAt: new Date(),
+      }),
+    );
+
+    const confirmRes = await publicController.confirmHoldPayment(
+      'feria-multimesa',
+      multiHold.reservation.id,
+      {
+        holdToken: multiHold.holdToken,
+        reportedAmount: 350000,
+        payerName: 'CARLOS BENITEZ',
+        customerPhone: '0981222333',
+        brandName: 'Tienda Michis',
+      },
+    );
+    expect(confirmRes.confirmed).toBe(true);
+    expect(confirmRes.reservations).toHaveLength(2);
+    expect(confirmRes.totalExpectedAmount).toBe(350000);
+
+    const publicAfterConfirm = await publicController.getPublicFair('feria-multimesa');
+    expect(publicAfterConfirm.confirmedReservations).toHaveLength(2);
+
+    // 4. Multi-stand hold release cancels all linked holds together
+    const releaseHoldGroup = await publicController.createPublicHold('feria-multimesa', {
+      cellIds: ['r0c2', 'r1c1'],
+      selectedDates: [day],
+    });
+    expect(releaseHoldGroup.reservations).toHaveLength(2);
+    await publicController.releaseHold('feria-multimesa', releaseHoldGroup.reservation.id, {
+      holdToken: releaseHoldGroup.holdToken,
+    });
+    const afterRelease = await publicController.getPublicFair('feria-multimesa');
+    expect(afterRelease.holds).toHaveLength(0);
+  });
 });

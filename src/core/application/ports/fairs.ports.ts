@@ -103,6 +103,16 @@ export interface CreateFairHoldInput {
   productsDescription?: string;
 }
 
+export interface CreateFairHoldGroupInput {
+  slug: string;
+  cellIds: string[];
+  selectedDates?: string[];
+  brandName?: string;
+  customerPhone?: string;
+  categoryName?: string;
+  productsDescription?: string;
+}
+
 export interface ConfirmFairHoldPaymentInput {
   fairId: string;
   reservationId: string;
@@ -183,8 +193,14 @@ export interface IFairRepository {
     >;
   }>;
   createHold(input: CreateFairHoldInput, now?: Date): Promise<FairReservation>;
+  createHoldGroup(input: CreateFairHoldGroupInput, now?: Date): Promise<FairReservation[]>;
   findReservationById(fairId: string, reservationId: string): Promise<FairReservation | null>;
+  findReservationsByHoldToken(fairId: string, holdToken: string): Promise<FairReservation[]>;
   confirmHoldWithPayment(input: ConfirmFairHoldPaymentInput, now?: Date): Promise<FairReservation>;
+  confirmHoldGroupWithPayment(
+    input: ConfirmFairHoldPaymentInput,
+    now?: Date,
+  ): Promise<FairReservation[]>;
   releaseHold(fairId: string, reservationId: string, holdToken: string): Promise<FairReservation>;
   updateReservationStatusByOwner(
     tenantId: string,

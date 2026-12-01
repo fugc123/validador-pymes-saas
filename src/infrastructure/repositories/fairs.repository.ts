@@ -14,6 +14,7 @@ import { IMerchantRepository } from '../../core/application/ports/auth.ports';
 import {
   buildDefaultFairGrid,
   ConfirmFairHoldPaymentInput,
+  CreateFairHoldGroupInput,
   CreateFairHoldInput,
   CreateFairInput,
   Fair,
@@ -614,6 +615,35 @@ export class FairsRepository implements IFairRepository {
   }
 
   async createHold(input: CreateFairHoldInput, now: Date = new Date()): Promise<FairReservation> {
+    const created = await this.createHoldGroup(
+      {
+        slug: input.slug,
+        cellIds: [input.cellId],
+        selectedDates: input.selectedDates,
+        brandName: input.brandName,
+        customerPhone: input.customerPhone,
+        categoryName: input.categoryName,
+        productsDescription: input.productsDescription,
+      },
+      now,
+    );
+    return created[0];
+  }
+
+  async createHoldGroup(
+    input: CreateFairHoldGroupInput,
+    now: Date = new Date(),
+  ): Promise<FairReservation[]> {
+    const uniqueCellIds = Array.from(
+      new Set((input.cellIds || []).map((c) => String(c || '').trim()).filter(Boolean)),
+    );
+    if (uniqueCellIds.length === 0) {
+      throw new BadRequestException('Elegí al menos una mesa disponible para reservar.');
+    }
+    if (uniqueCellIds.length > 20) {
+      throw new BadRequestException('Podés apartar hasta 20 mesas en una sola reserva.');
+    }
+
     const fair = await this.findFairBySlug(input.slug, now);
     if (!fair) {
       throw new NotFoundException(`Feria '${input.slug}' no encontrada.`);
@@ -622,10 +652,13 @@ export class FairsRepository implements IFairRepository {
       throw new BadRequestException('Esta feria ya se encuentra cerrada.');
     }
 
-    const cell = fair.cells.find((c) => c.id === input.cellId);
-    if (!cell || cell.type !== 'stand') {
-      throw new BadRequestException('Solo se pueden reservar ubicaciones de tipo Mesa.');
-    }
+    const targetCells = uniqueCellIds.map((cellId) => {
+      const cell = fair.cells.find((c) => c.id === cellId);
+      if (!cell || cell.type !== 'stand') {
+        throw new BadRequestException('Solo se pueden reservar ubicaciones de tipo Mesa.');
+      }
+      return cell;
+    });
 
     const todayIso = getParaguayTodayIso(now);
     let reservedDates: string[];
@@ -657,56 +690,63 @@ export class FairsRepository implements IFairRepository {
     await this.expireStaleHolds(fair.id, now);
 
     const active = await this.listPublicActiveReservations(fair.id, now);
-    const cellBusy = [...active.holds, ...active.confirmed].some(
-      (r) =>
-        r.cellId === cell.id && r.reservedDates.some((d) => reservedDates.includes(d)),
-    );
-    if (cellBusy) {
-      throw new ConflictException(
-        'Esta mesa ya está reservada o bloqueada temporalmente por otra persona en esa fecha.',
+    const activeEntries = [...active.holds, ...active.confirmed];
+    for (const cell of targetCells) {
+      const cellBusy = activeEntries.some(
+        (r) =>
+          r.cellId === cell.id && r.reservedDates.some((d) => reservedDates.includes(d)),
       );
+      if (cellBusy) {
+        throw new ConflictException(
+          `La mesa ${cell.label} ya está reservada o bloqueada temporalmente por otra persona en esa fecha.`,
+        );
+      }
     }
-
-    const unitPrice = cell.price && cell.price > 0 ? cell.price : fair.defaultStandPrice;
-    const expectedAmount =
-      fair.bookingPricingMode === 'both_days_pack'
-        ? unitPrice
-        : unitPrice * reservedDates.length;
 
     const holdMinutes = Math.max(5, fair.holdMinutes || 15);
     const expiresAt = new Date(now.getTime() + holdMinutes * 60_000);
+    const sharedHoldToken = randomUUID();
 
-    const reservation: FairReservation = {
-      id: `fres-${randomUUID().slice(0, 8)}-${Date.now().toString(36)}`,
-      fairId: fair.id,
-      tenantId: fair.tenantId,
-      cellId: cell.id,
-      cellLabel: cell.label,
-      reservedDates,
-      expectedAmount,
-      reportedAmount: null,
-      payerName: null,
-      customerPhone: input.customerPhone ? input.customerPhone.trim() : null,
-      brandName: input.brandName ? input.brandName.trim() : null,
-      categoryName: input.categoryName ? input.categoryName.trim() : null,
-      productsDescription: input.productsDescription ? input.productsDescription.trim() : null,
-      status: 'hold',
-      holdToken: randomUUID(),
-      expiresAt,
-      transferId: null,
-      confirmedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const reservations: FairReservation[] = targetCells.map((cell) => {
+      const unitPrice = cell.price && cell.price > 0 ? cell.price : fair.defaultStandPrice;
+      const expectedAmount =
+        fair.bookingPricingMode === 'both_days_pack'
+          ? unitPrice
+          : unitPrice * reservedDates.length;
+
+      return {
+        id: `fres-${randomUUID().slice(0, 8)}-${Date.now().toString(36)}`,
+        fairId: fair.id,
+        tenantId: fair.tenantId,
+        cellId: cell.id,
+        cellLabel: cell.label,
+        reservedDates,
+        expectedAmount,
+        reportedAmount: null,
+        payerName: null,
+        customerPhone: input.customerPhone ? input.customerPhone.trim() : null,
+        brandName: input.brandName ? input.brandName.trim() : null,
+        categoryName: input.categoryName ? input.categoryName.trim() : null,
+        productsDescription: input.productsDescription ? input.productsDescription.trim() : null,
+        status: 'hold',
+        holdToken: sharedHoldToken,
+        expiresAt,
+        transferId: null,
+        confirmedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
 
     if (this.isDbActive()) {
-      await this.dbService!.query(
-        `INSERT INTO fair_reservations (
-          id, fair_id, tenant_id, cell_id, cell_label, reserved_dates_json, expected_amount,
-          reported_amount, payer_name, customer_phone, brand_name, category_name, products_description,
-          status, hold_token, expires_at, transfer_id, confirmed_at, created_at, updated_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-        [
+      const placeholders: string[] = [];
+      const params: any[] = [];
+      reservations.forEach((reservation, idx) => {
+        const offset = idx * 20;
+        placeholders.push(
+          `($${offset + 1},$${offset + 2},$${offset + 3},$${offset + 4},$${offset + 5},$${offset + 6},$${offset + 7},$${offset + 8},$${offset + 9},$${offset + 10},$${offset + 11},$${offset + 12},$${offset + 13},$${offset + 14},$${offset + 15},$${offset + 16},$${offset + 17},$${offset + 18},$${offset + 19},$${offset + 20})`,
+        );
+        params.push(
           reservation.id,
           reservation.fairId,
           reservation.tenantId,
@@ -727,13 +767,24 @@ export class FairsRepository implements IFairRepository {
           reservation.confirmedAt,
           reservation.createdAt,
           reservation.updatedAt,
-        ],
+        );
+      });
+
+      await this.dbService!.query(
+        `INSERT INTO fair_reservations (
+          id, fair_id, tenant_id, cell_id, cell_label, reserved_dates_json, expected_amount,
+          reported_amount, payer_name, customer_phone, brand_name, category_name, products_description,
+          status, hold_token, expires_at, transfer_id, confirmed_at, created_at, updated_at
+        ) VALUES ${placeholders.join(', ')}`,
+        params,
       );
-      return reservation;
+      return reservations;
     }
 
-    this.reservations.unshift(reservation);
-    return reservation;
+    for (let i = reservations.length - 1; i >= 0; i--) {
+      this.reservations.unshift(reservations[i]);
+    }
+    return reservations;
   }
 
   async findReservationById(fairId: string, reservationId: string): Promise<FairReservation | null> {
@@ -748,33 +799,61 @@ export class FairsRepository implements IFairRepository {
     return this.reservations.find((r) => r.fairId === fairId && r.id === reservationId) || null;
   }
 
+  async findReservationsByHoldToken(fairId: string, holdToken: string): Promise<FairReservation[]> {
+    if (this.isDbActive()) {
+      const res = await this.dbService!.query<FairReservationRow>(
+        `SELECT * FROM fair_reservations WHERE fair_id = $1 AND hold_token = $2 ORDER BY created_at ASC`,
+        [fairId, holdToken],
+      );
+      return (res.rows || []).map((r) => this.mapRowToReservation(r));
+    }
+
+    return this.reservations
+      .filter((r) => r.fairId === fairId && r.holdToken === holdToken)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
+
   async confirmHoldWithPayment(
     input: ConfirmFairHoldPaymentInput,
     now: Date = new Date(),
   ): Promise<FairReservation> {
-    const existing = await this.findReservationById(input.fairId, input.reservationId);
-    if (!existing) {
-      throw new NotFoundException('Reserva temporal no encontrada.');
-    }
-    if (existing.holdToken !== input.holdToken) {
+    const group = await this.confirmHoldGroupWithPayment(input, now);
+    return group.find((r) => r.id === input.reservationId) || group[0];
+  }
+
+  async confirmHoldGroupWithPayment(
+    input: ConfirmFairHoldPaymentInput,
+    now: Date = new Date(),
+  ): Promise<FairReservation[]> {
+    const group = await this.findReservationsByHoldToken(input.fairId, input.holdToken);
+    if (!group.some((r) => r.id === input.reservationId)) {
+      const existing = await this.findReservationById(input.fairId, input.reservationId);
+      if (!existing) {
+        throw new NotFoundException('Reserva temporal no encontrada.');
+      }
       throw new ForbiddenException('Token de bloqueo temporal inválido.');
     }
-    if (existing.status === 'cancelled') {
+
+    if (group.some((r) => r.status === 'cancelled')) {
       throw new BadRequestException('Esta reserva ya fue cancelada.');
     }
-    if (existing.status === 'confirmed') {
-      return existing;
+    if (group.every((r) => r.status === 'confirmed')) {
+      return group;
     }
-    if (existing.status === 'expired' || existing.expiresAt.getTime() <= now.getTime()) {
+    if (
+      group.some(
+        (r) => r.status === 'expired' || (r.status === 'hold' && r.expiresAt.getTime() <= now.getTime()),
+      )
+    ) {
       await this.expireStaleHolds(input.fairId, now);
       throw new BadRequestException(
-        'El tiempo de reserva temporal venció. Volvé a seleccionar la mesa para iniciar un nuevo bloqueo.',
+        'El tiempo de reserva temporal venció. Volvé a seleccionar las mesas para iniciar un nuevo bloqueo.',
       );
     }
 
-    const updated: FairReservation = {
-      ...existing,
-      reportedAmount: Math.round(Number(input.reportedAmount)),
+    const updatedGroup: FairReservation[] = group.map((item) => ({
+      ...item,
+      reportedAmount: Math.round(Number(item.expectedAmount)),
       payerName: input.payerName.trim(),
       customerPhone: input.customerPhone.trim(),
       brandName: input.brandName.trim(),
@@ -784,36 +863,45 @@ export class FairsRepository implements IFairRepository {
       transferId: input.transferId,
       confirmedAt: now,
       updatedAt: now,
-    };
+    }));
 
     if (this.isDbActive()) {
       await this.dbService!.query(
         `UPDATE fair_reservations
-         SET reported_amount = $1, payer_name = $2, customer_phone = $3, brand_name = $4,
-             category_name = $5, products_description = $6, status = 'confirmed',
-             transfer_id = $7, confirmed_at = $8, updated_at = $8
-         WHERE id = $9 AND fair_id = $10`,
+         SET reported_amount = expected_amount,
+             payer_name = $1,
+             customer_phone = $2,
+             brand_name = $3,
+             category_name = $4,
+             products_description = $5,
+             status = 'confirmed',
+             transfer_id = $6,
+             confirmed_at = $7,
+             updated_at = $7
+         WHERE fair_id = $8 AND hold_token = $9 AND status = 'hold'`,
         [
-          updated.reportedAmount,
-          updated.payerName,
-          updated.customerPhone,
-          updated.brandName,
-          updated.categoryName,
-          updated.productsDescription,
-          updated.transferId,
-          updated.confirmedAt,
-          updated.id,
-          updated.fairId,
+          input.payerName.trim(),
+          input.customerPhone.trim(),
+          input.brandName.trim(),
+          input.categoryName ? input.categoryName.trim() : null,
+          input.productsDescription ? input.productsDescription.trim() : null,
+          input.transferId,
+          now,
+          input.fairId,
+          input.holdToken,
         ],
       );
-      return updated;
+      return updatedGroup;
     }
 
-    const idx = this.reservations.findIndex(
-      (r) => r.id === updated.id && r.fairId === updated.fairId,
-    );
-    if (idx >= 0) this.reservations[idx] = updated;
-    return updated;
+    const updatedMap = new Map(updatedGroup.map((u) => [u.id, u]));
+    for (let i = 0; i < this.reservations.length; i++) {
+      const replacement = updatedMap.get(this.reservations[i].id);
+      if (replacement) {
+        this.reservations[i] = replacement;
+      }
+    }
+    return updatedGroup;
   }
 
   async releaseHold(
@@ -837,14 +925,19 @@ export class FairsRepository implements IFairRepository {
 
     if (this.isDbActive()) {
       await this.dbService!.query(
-        `UPDATE fair_reservations SET status = 'cancelled', updated_at = $1 WHERE id = $2 AND fair_id = $3`,
-        [now, reservationId, fairId],
+        `UPDATE fair_reservations SET status = 'cancelled', updated_at = $1
+         WHERE fair_id = $2 AND hold_token = $3 AND status = 'hold'`,
+        [now, fairId, holdToken],
       );
       return updated;
     }
 
-    const idx = this.reservations.findIndex((r) => r.id === reservationId && r.fairId === fairId);
-    if (idx >= 0) this.reservations[idx] = updated;
+    for (let i = 0; i < this.reservations.length; i++) {
+      const r = this.reservations[i];
+      if (r.fairId === fairId && r.holdToken === holdToken && r.status === 'hold') {
+        this.reservations[i] = { ...r, status: 'cancelled', updatedAt: now };
+      }
+    }
     return updated;
   }
 
